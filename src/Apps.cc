@@ -286,6 +286,13 @@ static std::string command(const App &app)
     const std::string &e = app.exec;
     for (size_t i = 0; i < e.size(); i++)
     {
+        /* a quoted file code goes with its quotes, leaving no empty argument */
+        if (e[i] == '"' && i + 3 < e.size() && e[i + 1] == '%' && e[i + 3] == '"'
+                && strchr("fFuUdDnNvm", e[i + 2]))
+        {
+            i += 3;
+            continue;
+        }
         if (e[i] != '%' || i + 1 == e.size())
         {
             out += e[i];

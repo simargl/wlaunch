@@ -84,6 +84,24 @@ static std::vector<std::string> wrap(TextFont &font, const std::string &label, i
     return lines;
 }
 
+/* whether the app does nothing but start this program: its Exec line is the
+ * program, with or without a path, and at most codes for files and URLs */
+static bool startsOnly(const App &app, const std::string &program)
+{
+    std::string only;
+    for (size_t from = 0; from < app.exec.size(); )
+    {
+        size_t to = app.exec.find(' ', from);
+        if (to == std::string::npos) to = app.exec.size();
+        std::string word = app.exec.substr(from, to - from);
+        from = to + 1;
+        if (word.empty() || word[0] == '%' || word.compare(0, 2, "\"%") == 0) continue;
+        if (!only.empty()) return false;
+        only = word;
+    }
+    return only.substr(only.rfind('/') + 1) == program;
+}
+
 static size_t before(const std::string &s, size_t at)
 {
     if (at == 0) return 0;
@@ -106,7 +124,7 @@ public:
             done(false), lastX(-1), lastY(-1), power(false), cols(1), rowsShown(1), cellW(0),
             cellH(0), gridX(PAD), gridY(PAD), gridW(0), gridH(0), barY(0), entryW(0), btnX(0),
             hovered(-1), overButton(false), tipAt(0), tipShown(false), tipX(0), tipY(0),
-            cmdsLoaded(false), completionIndex(-1), pinnedCount(0), rowFirst(0), recRows(0), barTop(0),
+            cmdsLoaded(false), completionIndex(-1), runTyped(false), pinnedCount(0), rowFirst(0), recRows(0), barTop(0),
             listTop(0), listH(0), recY(0), allApps(false), overPower(false), overAll(false), dragging(false) {}
     ~Launcher();
 
@@ -150,6 +168,8 @@ private:
     bool cmdsLoaded;
     std::string completionBase, completionText;
     int completionIndex;
+    bool runTyped;       /* Enter runs the completed command: no result is chosen */
+    int marked() const { return runTyped ? -1 : selected; }
 
     bool toggleRunning();
     void setupFonts();
@@ -166,6 +186,7 @@ private:
     void move(int by);
     void launch(int row);
     void erase(size_t from, size_t to);
+    void eraseWord();
 
     /* the Start style */
     struct Row { int type, entry, h; std::string text; };
@@ -236,6 +257,7 @@ void Launcher::refresh()
 {
     results = search(apps, query, history);
     selected = first = 0;
+    runTyped = false;
     hovered = -1;
     hideTip();
     layout();
@@ -250,7 +272,7 @@ void Launcher::layout()
     {
         /* above the panel, in the middle: search, pinned apps, recommended, user and power */
         winW = std::min(opt.width ? opt.width : 700, screenW - 20);
-        winH = std::min(opt.height ? opt.height : 720, screenH - 20);
+        winH = std::max(320, std::min(opt.height ? opt.height : 720, screenH - 20));
         barTop = winH - S_BAR_H;
         listTop = S_GRID_Y;
         listH = barTop - 8 - listTop;
@@ -345,7 +367,7 @@ void Launcher::drawList()
         const App &app = apps[results[index]];
         int y = LIST_Y + i * rowH;
 
-        if (index == selected)
+        if (index == marked())
         {
             c.rect(MARGIN, y, winW - 2 * MARGIN, rowH - 2, 0x2effffffU, 8);
             c.rect(MARGIN + 3, y + (rowH - 2 - 16) / 2, 3, 16, 0xff60cdffU, 2);
@@ -407,7 +429,7 @@ void Launcher::drawGrid()
             const App &app = apps[results[k]];
             int x = gridX + col * cellW, y = gridY + r * cellH;
 
-            if (k == selected)
+            if (k == marked())
                 c.rect(x + 3, y + 2, cellW - 6, cellH - 6, 0x30ffffffU, 8);
             else if (k == hovered)
                 c.rect(x + 3, y + 2, cellW - 6, cellH - 6, 0x16ffffffU, 8);
@@ -503,6 +525,7 @@ void Launcher::goTo(int index)
 {
     int n = results.size();
     if (!n) return;
+    runTyped = false;
     selected = std::max(0, std::min(n - 1, index));
     int row = selected / cols;
     if (row < first) first = row;
@@ -512,6 +535,7 @@ void Launcher::goTo(int index)
 /* the wheel: whole rows; the chosen one stays on screen */
 void Launcher::scroll(int rows)
 {
+    runTyped = false;
     first = std::max(0, std::min(std::max(0, totalRows() - rowsShown), first + rows));
     int row = selected / cols;
     if (row < first) selected = first * cols + selected % cols;
@@ -545,6 +569,7 @@ void Launcher::move(int by)
 {
     int n = results.size();
     if (!n) return;
+    runTyped = false;
     selected = std::max(0, std::min(n - 1, selected + by));
     int rows = visible();
     if (selected < first) first = selected;
@@ -576,7 +601,7 @@ void Launcher::launch(int row)
 /* Enter: the chosen application, or else what was typed, as a command */
 void Launcher::enter()
 {
-    if (opt.start ? !entries.empty() : !results.empty())
+    if (!runTyped && (opt.start ? !entries.empty() : !results.empty()))
         launch(selected);
     else if (!query.empty())
     {
@@ -589,6 +614,15 @@ void Launcher::erase(size_t from, size_t to)
 {
     query.erase(from, to - from);
     caret = from;
+}
+
+/* back to the start of the word before the cursor */
+void Launcher::eraseWord()
+{
+    size_t at = caret;
+    while (at > 0 && query[at - 1] == ' ') at--;
+    while (at > 0 && query[at - 1] != ' ') at--;
+    erase(at, caret);
 }
 
 /* Tab: the programs on the PATH that start with what was typed, one after another */
@@ -638,6 +672,17 @@ void Launcher::complete(int direction)
     query = completionText = completions[completionIndex];
     caret = query.size();
     refresh();
+
+    /* an application that just starts this program is chosen, as it knows
+     * about a terminal and the like; otherwise Enter runs what was completed */
+    runTyped = true;
+    for (size_t i = 0; i < results.size(); i++)
+        if (startsOnly(apps[results[i]], query))
+        {
+            if (opt.start) startGoTo(i);
+            else goTo(i);
+            break;
+        }
 }
 
 void Launcher::key(XKeyEvent &ev)
@@ -662,6 +707,14 @@ void Launcher::key(XKeyEvent &ev)
     std::string old = query;
     int rows = std::max(1, visible());
     hideTip();
+
+    /* after Tab, down goes to the first result */
+    if (runTyped && (sym == XK_Down || (ctrl && (sym == XK_n || sym == XK_j))))
+    {
+        runTyped = false;
+        draw();
+        return;
+    }
 
     if (opt.start)
     {
@@ -720,12 +773,7 @@ void Launcher::key(XKeyEvent &ev)
     case XK_End: caret = query.size(); break;
     case XK_BackSpace:
         if (ctrl)
-        {
-            size_t at = caret;
-            while (at > 0 && query[at - 1] == ' ') at--;
-            while (at > 0 && query[at - 1] != ' ') at--;
-            erase(at, caret);
-        }
+            eraseWord();
         else
             erase(before(query, caret), caret);
         break;
@@ -738,13 +786,7 @@ void Launcher::key(XKeyEvent &ev)
             else if (sym == XK_e) caret = query.size();
             else if (sym == XK_n || sym == XK_j) { if (opt.grid) goTo(selected + cols); else move(1); }
             else if (sym == XK_p || sym == XK_k) { if (opt.grid) goTo(selected - cols); else move(-1); }
-            else if (sym == XK_w)
-            {
-                size_t at = caret;
-                while (at > 0 && query[at - 1] == ' ') at--;
-                while (at > 0 && query[at - 1] != ' ') at--;
-                erase(at, caret);
-            }
+            else if (sym == XK_w) eraseWord();
             else if (sym == XK_c) done = true;
         }
         else if (n > 0 && (unsigned char)buf[0] >= 32 && buf[0] != 127)
@@ -885,7 +927,11 @@ void Launcher::motion(XMotionEvent &ev)
         hovered = k;
         overPower = pw;
         overAll = all;
-        if (k >= 0) selected = k;
+        if (k >= 0)
+        {
+            selected = k;
+            runTyped = false;
+        }
         hideTip();
         if (k >= 0 && !apps[entries[k]].comment.empty())
         {
@@ -913,7 +959,11 @@ void Launcher::motion(XMotionEvent &ev)
 
         hovered = k;
         overButton = button;
-        if (k >= 0) selected = k;
+        if (k >= 0)
+        {
+            selected = k;
+            runTyped = false;
+        }
         hideTip();
         if (k >= 0 && !apps[results[k]].comment.empty())
         {
@@ -934,7 +984,7 @@ void Launcher::motion(XMotionEvent &ev)
     }
 
     int row = (ev.y - LIST_Y) / rowH;
-    if (ev.y >= LIST_Y && row < visible() && first + row != selected)
+    if (ev.x >= 0 && ev.x < winW && ev.y >= LIST_Y && row < visible() && first + row != selected)
     {
         selected = first + row;
         draw();
@@ -1036,7 +1086,9 @@ void Launcher::buildStart()
             if (std::find(pins.begin(), pins.end(), (int)i) == pins.end())
                 pins.push_back(i);
     }
-    if (pins.size() > S_COLS * 3) pins.resize(S_COLS * 3);
+    /* only the rows that fit above the bottom bar */
+    size_t room = S_COLS * std::max(0, std::min(3, (barTop - 4 - S_GRID_Y) / S_CELL_H));
+    if (pins.size() > room) pins.resize(room);
     entries = pins;
     pinnedCount = pins.size();
 
@@ -1081,6 +1133,7 @@ void Launcher::startEnsureVisible()
 void Launcher::startGoTo(int index)
 {
     if (entries.empty()) return;
+    runTyped = false;
     selected = std::max(0, std::min((int)entries.size() - 1, index));
     startEnsureVisible();
 }
@@ -1175,6 +1228,7 @@ void Launcher::scrollTo(int y)
 void Launcher::startScroll(int by)
 {
     if (homeView() || rows.empty()) return;
+    runTyped = false;
     rowFirst = std::max(0, std::min(maxFirst(), rowFirst + by));
 
     int last = rowFirst, sum = 0;
@@ -1306,9 +1360,10 @@ void Launcher::drawStart()
             font.draw(c, label, x + (cellW - lw) / 2, iy + opt.iconSize + 8, 0xffe8e8e8U);
         }
 
-        font.draw(c, "Recommended", S_PADX + 4, recY + (S_HEAD_H - fontH) / 2, 0xffffffffU);
+        if (recRows)
+            font.draw(c, "Recommended", S_PADX + 4, recY + (S_HEAD_H - fontH) / 2, 0xffffffffU);
         int recCount = n - pinnedCount;
-        if (!recCount)
+        if (recRows && !recCount)
             smallFont.draw(c, "Apps you start appear here.", S_PADX + 4, recY + S_HEAD_H + 12, 0x99ffffffU);
         int half = inner / 2, top = recY + S_HEAD_H + 8;
         for (int j = 0; j < recCount; j++)
@@ -1366,7 +1421,7 @@ void Launcher::drawStart()
             {
                 const App &app = apps[entries[row.entry]];
                 bool big = row.type == ROW_BIG;
-                unsigned int fill = row.entry == selected ? 0x2effffffU
+                unsigned int fill = row.entry == marked() ? 0x2effffffU
                         : row.entry == hovered ? 0x1cffffffU : big ? 0x12ffffffU : 0;
                 if (fill) c.rect(S_PADX, y, inner, row.h - (big ? 6 : 2), fill, 6);
 
@@ -1453,6 +1508,7 @@ int Launcher::run()
     }
 
     if (!opt.iconSize) opt.iconSize = opt.grid && !opt.start ? 48 : 32;
+    if (opt.start) opt.iconSize = std::min(opt.iconSize, 48); /* the rows have a fixed height */
     if (!opt.backgroundSet) opt.background = opt.start ? 0xf2202024U : 0xf0202020U;
     if (opt.start)
     {

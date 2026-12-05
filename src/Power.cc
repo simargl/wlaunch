@@ -230,6 +230,8 @@ int runPower(const Options &options)
             case KeyPress:
             {
                 KeySym sym = XLookupKeysym(&ev.xkey, 0);
+                /* the unshifted symbol is plain Tab even with Shift held */
+                if (sym == XK_Tab && (ev.xkey.state & ShiftMask)) sym = XK_ISO_Left_Tab;
                 if (sym == XK_Escape) done = true;
                 else if (sym == XK_Left || sym == XK_ISO_Left_Tab || sym == XK_Up)
                     selected = (selected + 4) % 5;

@@ -1,4 +1,5 @@
-/* wlaunch.conf: one "key = value" per line, # starts a comment */
+/* wlaunch.conf: one "key = value" per line; # at the start of a line or after
+ * a space starts a comment */
 #include <fstream>
 #include <iostream>
 #include <stdlib.h>
@@ -20,6 +21,18 @@ static bool toInt(const std::string &v, int lowest, int highest, int &out)
     return true;
 }
 
+/* 0xAARRGGBB, or 0xRRGGBB for an opaque color; the 0x may be left out */
+static bool toColor(const std::string &v, unsigned int &out)
+{
+    std::string digits = v.compare(0, 2, "0x") == 0 || v.compare(0, 2, "0X") == 0 ? v.substr(2) : v;
+    if ((digits.size() != 6 && digits.size() != 8)
+            || digits.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+        return false;
+    out = (unsigned int)strtoul(digits.c_str(), NULL, 16);
+    if (digits.size() == 6) out |= 0xff000000U;
+    return true;
+}
+
 bool loadSettings(const std::string &file, Options &opt)
 {
     std::ifstream in(file.c_str());
@@ -28,8 +41,12 @@ bool loadSettings(const std::string &file, Options &opt)
     std::string line;
     for (int n = 1; std::getline(in, line); n++)
     {
-        size_t hash = line.find('#');
-        if (hash != std::string::npos) line.erase(hash);
+        for (size_t hash = line.find('#'); hash != std::string::npos; hash = line.find('#', hash + 1))
+            if (hash == 0 || line[hash - 1] == ' ' || line[hash - 1] == '\t')
+            {
+                line.erase(hash);
+                break;
+            }
         line = trim(line);
         if (line.empty()) continue;
 
@@ -66,14 +83,8 @@ bool loadSettings(const std::string &file, Options &opt)
             else if (key == "cmd_suspend") opt.cmdSuspend = value;
             else if (key == "background")
             {
-                char *end = NULL;
-                unsigned long color = strtoul(value.c_str(), &end, 16); /* 0x is allowed */
-                ok = !*end;
-                if (ok)
-                {
-                    opt.background = color;
-                    opt.backgroundSet = true;
-                }
+                ok = toColor(value, opt.background);
+                if (ok) opt.backgroundSet = true;
             }
             else
             {

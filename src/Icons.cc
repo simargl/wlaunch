@@ -55,8 +55,20 @@ static const std::vector<std::string> &themes()
     if (dataHome && *dataHome == '/') roots.push_back(std::string(dataHome) + "/icons/");
     else if (home) roots.push_back(std::string(home) + "/.local/share/icons/");
     if (home) roots.push_back(std::string(home) + "/.icons/");
-    roots.push_back("/usr/local/share/icons/");
-    roots.push_back("/usr/share/icons/");
+    /* the same data folders the .desktop files come from (Flatpak adds its own) */
+    const char *dataDirs = getenv("XDG_DATA_DIRS");
+    std::string all = dataDirs ? dataDirs : "";
+    all += ":/usr/local/share:/usr/share";
+    for (size_t from = 0; from < all.size(); )
+    {
+        size_t to = all.find(':', from);
+        if (to == std::string::npos) to = all.size();
+        std::string dir = all.substr(from, to - from);
+        from = to + 1;
+        while (dir.size() > 1 && dir[dir.size() - 1] == '/') dir.erase(dir.size() - 1);
+        if (!dir.empty() && std::find(roots.begin(), roots.end(), dir + "/icons/") == roots.end())
+            roots.push_back(dir + "/icons/");
+    }
 
     for (size_t r = 0; r < roots.size(); r++)
         if (exists(roots[r] + "hicolor")) list.push_back(roots[r] + "hicolor");
@@ -125,7 +137,8 @@ Bitmap appIcon(const std::string &icon, int size)
     {
         /* "foo.png" for an icon that is a name with an extension */
         size_t dot = icon.rfind('.');
-        if (dot != std::string::npos)
+        std::string ext = dot == std::string::npos ? "" : lowerCase(icon.substr(dot));
+        if (ext == ".png" || ext == ".xpm" || ext == ".svg") /* org.example.App stays whole */
             path = themeFile(icon.substr(0, dot), size);
     }
     if (path.empty() || !exists(path)) return Bitmap();

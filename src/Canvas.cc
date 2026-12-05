@@ -119,7 +119,7 @@ const TextFont::Mask &TextFont::mask(const std::string &text)
     std::map<std::string, Mask>::iterator found = masks.find(text);
     if (found != masks.end()) return found->second;
 
-    if (masks.size() >= 64) masks.clear(); /* window titles come and go */
+    if (masks.size() >= 256) masks.clear(); /* more than any view shows at once */
     Mask &m = masks[text];
     m.w = m.h = 0;
     if (!font || text.empty()) return m;
@@ -147,7 +147,6 @@ const TextFont::Mask &TextFont::mask(const std::string &text)
     return m;
 }
 
-/* measuring is cheap, so it renders nothing */
 /* measuring is cheap, but the same few strings are measured at every redraw */
 void TextFont::size(const std::string &text, int &w, int &h)
 {
@@ -157,7 +156,7 @@ void TextFont::size(const std::string &text, int &w, int &h)
     std::map<std::string, std::pair<int, int> >::iterator found = sizes.find(text);
     if (found == sizes.end())
     {
-        if (sizes.size() >= 256) sizes.clear(); /* window titles come and go */
+        if (sizes.size() >= 512) sizes.clear(); /* typing makes new strings */
         imlib_context_set_font(font);
         std::pair<int, int> s(0, 0);
         imlib_get_text_size(text.c_str(), &s.first, &s.second);

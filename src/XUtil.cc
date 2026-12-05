@@ -27,30 +27,6 @@ std::vector<long> property(Display *dpy, Window w, const char *name, long max)
     return values;
 }
 
-std::string windowTitle(Display *dpy, Window w)
-{
-    Atom type;
-    int format;
-    unsigned long n = 0, rest;
-    unsigned char *data = NULL;
-    std::string text;
-
-    if (XGetWindowProperty(dpy, w, atom(dpy, "_NET_WM_NAME"), 0, 256, False,
-            atom(dpy, "UTF8_STRING"), &type, &format, &n, &rest, &data) == Success && data)
-    {
-        text.assign((char *)data, n);
-        XFree(data);
-    }
-
-    char *plain = NULL;
-    if (text.empty() && XFetchName(dpy, w, &plain) && plain)
-    {
-        text = plain;
-        XFree(plain);
-    }
-    return text;
-}
-
 void sendMessage(Display *dpy, Window target, long mask, Window w, Atom type,
         long a, long b, long c, long d)
 {
