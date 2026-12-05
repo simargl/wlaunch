@@ -1,0 +1,88 @@
+/* wlaunch.conf: one "key = value" per line, # starts a comment */
+#include <fstream>
+#include <iostream>
+#include <stdlib.h>
+#include "Options.h"
+#include "Apps.h"
+
+static std::string trim(const std::string &s)
+{
+    size_t from = s.find_first_not_of(" \t\r"), to = s.find_last_not_of(" \t\r");
+    return from == std::string::npos ? "" : s.substr(from, to - from + 1);
+}
+
+static bool toInt(const std::string &v, int lowest, int highest, int &out)
+{
+    char *end = NULL;
+    long n = strtol(v.c_str(), &end, 10);
+    if (v.empty() || *end || n < lowest || n > highest) return false;
+    out = (int)n;
+    return true;
+}
+
+bool loadSettings(const std::string &file, Options &opt)
+{
+    std::ifstream in(file.c_str());
+    if (!in.is_open()) return false;
+
+    std::string line;
+    for (int n = 1; std::getline(in, line); n++)
+    {
+        size_t hash = line.find('#');
+        if (hash != std::string::npos) line.erase(hash);
+        line = trim(line);
+        if (line.empty()) continue;
+
+        size_t equals = line.find('=');
+        std::string key = lowerCase(trim(line.substr(0, equals)));
+        std::string value = equals == std::string::npos ? "" : trim(line.substr(equals + 1));
+        bool ok = equals != std::string::npos && !value.empty();
+        std::string problem = "needs a value, as in key = value";
+
+        if (ok)
+        {
+            problem = "has a value that isn't understood: " + value;
+            if (key == "width") ok = toInt(value, 300, 4000, opt.width);
+            else if (key == "height") ok = toInt(value, 200, 3000, opt.height);
+            else if (key == "columns") ok = toInt(value, 1, 12, opt.columns);
+            else if (key == "rows") ok = toInt(value, 1, 30, opt.rows);
+            else if (key == "icon_size") ok = toInt(value, 16, 256, opt.iconSize);
+            else if (key == "style")
+            {
+                ok = value == "grid" || value == "list" || value == "start";
+                if (ok)
+                {
+                    opt.grid = value == "grid";
+                    opt.start = value == "start";
+                }
+            }
+            else if (key == "top") ok = toInt(value, 0, 90, opt.top);
+            else if (key == "font") opt.font = value;
+            else if (key == "pinned") opt.pinned = value;
+            else if (key == "margin") ok = toInt(value, 0, 500, opt.margin);
+            else if (key == "cmd_logout") opt.cmdLogout = value;
+            else if (key == "cmd_reboot") opt.cmdReboot = value;
+            else if (key == "cmd_poweroff") opt.cmdPoweroff = value;
+            else if (key == "cmd_suspend") opt.cmdSuspend = value;
+            else if (key == "background")
+            {
+                char *end = NULL;
+                unsigned long color = strtoul(value.c_str(), &end, 16); /* 0x is allowed */
+                ok = !*end;
+                if (ok)
+                {
+                    opt.background = color;
+                    opt.backgroundSet = true;
+                }
+            }
+            else
+            {
+                ok = false;
+                problem = "is not a setting";
+            }
+        }
+        if (!ok)
+            std::cout << file << ":" << n << ": '" << key << "' " << problem << std::endl;
+    }
+    return true;
+}
