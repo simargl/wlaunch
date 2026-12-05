@@ -34,9 +34,11 @@ clean:
 install: wlaunch
 	install -Dm755 wlaunch $(DESTDIR)$(BINDIR)/wlaunch
 	install -Dm644 data/wlaunch.conf $(DESTDIR)$(DOCDIR)/wlaunch.conf.example
+	install -Dm644 data/wlaunch.png $(DESTDIR)$(PREFIX)/share/pixmaps/wlaunch.png
 
 uninstall:
-	$(RM) $(DESTDIR)$(BINDIR)/wlaunch $(DESTDIR)$(DOCDIR)/wlaunch.conf.example
+	$(RM) $(DESTDIR)$(BINDIR)/wlaunch $(DESTDIR)$(DOCDIR)/wlaunch.conf.example \
+		$(DESTDIR)$(PREFIX)/share/pixmaps/wlaunch.png
 
 .PHONY: all clean install uninstall
 

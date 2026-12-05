@@ -107,7 +107,7 @@ public:
             cellH(0), gridX(PAD), gridY(PAD), gridW(0), gridH(0), barY(0), entryW(0), btnX(0),
             hovered(-1), overButton(false), tipAt(0), tipShown(false), tipX(0), tipY(0),
             cmdsLoaded(false), completionIndex(-1), pinnedCount(0), rowFirst(0), recRows(0), barTop(0),
-            listTop(0), listH(0), recY(0), allApps(false), overPower(false), overAll(false) {}
+            listTop(0), listH(0), recY(0), allApps(false), overPower(false), overAll(false), dragging(false) {}
     ~Launcher();
 
     int run();
@@ -172,7 +172,7 @@ private:
     std::vector<int> entries;     /* what can be chosen: indexes into apps */
     std::vector<Row> rows;        /* the list views: headings and entries */
     int pinnedCount, rowFirst, recRows, barTop, listTop, listH, recY;
-    bool allApps, overPower, overAll;
+    bool allApps, overPower, overAll, dragging;
     std::string user;
     void buildStart();
     void drawStart();
@@ -185,6 +185,10 @@ private:
     void startScroll(int by);
     void startEnsureVisible();
     int entryRow(int entry) const;
+    int maxFirst() const;
+    int listTotal() const;
+    bool scrollbar(int &thumbY, int &thumbH) const;
+    void scrollTo(int y);
     void launchApp(int app);
 
     int totalRows() const { return ((int)results.size() + cols - 1) / cols; }
@@ -245,7 +249,7 @@ void Launcher::layout()
     if (opt.start)
     {
         /* above the panel, in the middle: search, pinned apps, recommended, user and power */
-        winW = std::min(opt.width ? opt.width : 640, screenW - 20);
+        winW = std::min(opt.width ? opt.width : 700, screenW - 20);
         winH = std::min(opt.height ? opt.height : 720, screenH - 20);
         barTop = winH - S_BAR_H;
         listTop = S_GRID_Y;
@@ -771,6 +775,15 @@ void Launcher::button(XButtonEvent &ev)
 
     if (opt.start)
     {
+        int tY, tH;
+        if (ev.button == 1 && ev.x >= winW - 20 && ev.y >= listTop && ev.y < listTop + listH
+                && scrollbar(tY, tH))
+        {
+            dragging = true;
+            scrollTo(ev.y);
+            draw();
+            return;
+        }
         if (ev.button == 1)
         {
             int k = startAt(ev.x, ev.y);
@@ -859,6 +872,12 @@ void Launcher::motion(XMotionEvent &ev)
 
     if (opt.start)
     {
+        if (dragging)
+        {
+            scrollTo(ev.y);
+            draw();
+            return;
+        }
         int k = startAt(ev.x, ev.y);
         bool pw = onPowerButton(ev.x, ev.y), all = onAllButton(ev.x, ev.y);
         if (k == hovered && pw == overPower && all == overAll) return;
@@ -1113,11 +1132,50 @@ bool Launcher::startNavigate(KeySym sym)
     return true;
 }
 
+/* the first row that still lets the list fill its space */
+int Launcher::maxFirst() const
+{
+    int sum = 0, r = rows.size();
+    while (r > 0 && sum + rows[r - 1].h <= listH) sum += rows[--r].h;
+    return r;
+}
+
+int Launcher::listTotal() const
+{
+    int sum = 0;
+    for (size_t r = 0; r < rows.size(); r++) sum += rows[r].h;
+    return sum;
+}
+
+/* only when the list is longer than its space */
+bool Launcher::scrollbar(int &thumbY, int &thumbH) const
+{
+    int total = listTotal();
+    if (homeView() || total <= listH) return false;
+    int offset = 0;
+    for (int r = 0; r < rowFirst && r < (int)rows.size(); r++) offset += rows[r].h;
+    thumbH = std::max(30, listH * listH / total);
+    int most = total - listH;
+    thumbY = listTop + (listH - thumbH) * std::min(offset, most) / most;
+    return true;
+}
+
+/* a click or drag on the bar: the thumb's middle goes there */
+void Launcher::scrollTo(int y)
+{
+    int total = listTotal(), thumbH = std::max(30, listH * listH / std::max(1, total));
+    int span = std::max(1, listH - thumbH);
+    int offset = std::max(0, std::min(span, y - listTop - thumbH / 2)) * (total - listH) / span;
+    int r = 0;
+    while (r < (int)rows.size() - 1 && offset >= rows[r].h) offset -= rows[r++].h;
+    rowFirst = std::min(r, maxFirst());
+}
+
 /* the wheel in the lists: some rows; the chosen entry stays on screen */
 void Launcher::startScroll(int by)
 {
     if (homeView() || rows.empty()) return;
-    rowFirst = std::max(0, std::min((int)rows.size() - 1, rowFirst + by));
+    rowFirst = std::max(0, std::min(maxFirst(), rowFirst + by));
 
     int last = rowFirst, sum = 0;
     while (last < (int)rows.size() && sum + rows[last].h <= listH) sum += rows[last++].h;
@@ -1187,6 +1245,12 @@ void Launcher::drawStart()
     c.rect(0, 0, winW, winH, opt.background, painter.composited ? 8 : 0);
     int inner = winW - 2 * S_PADX;
 
+    /* a fine light edge, as on the Windows menus */
+    c.rect(8, 0, winW - 16, 1, 0x30ffffffU, 0);
+    c.rect(8, winH - 1, winW - 16, 1, 0x30ffffffU, 0);
+    c.rect(0, 8, 1, winH - 16, 0x30ffffffU, 0);
+    c.rect(winW - 1, 8, 1, winH - 16, 0x30ffffffU, 0);
+
     /* the search box, with a magnifier and a line of accent along its foot */
     c.rect(S_PADX, S_SEARCH_Y, inner, S_SEARCH_H, 0x1affffffU, S_SEARCH_H / 2);
     c.rect(S_PADX + 18, S_SEARCH_Y + S_SEARCH_H - 2, inner - 36, 2, 0xff60cdffU, 1);
@@ -1236,10 +1300,10 @@ void Launcher::drawStart()
             else
                 c.image(icon, ix + (opt.iconSize - icon.w) / 2, iy + (opt.iconSize - icon.h) / 2,
                         icon.w, icon.h, 255);
-            std::string label = fit(smallFont, app.name, cellW - 10);
+            std::string label = fit(font, app.name, cellW - 10);
             int lw = 0, lh = 0;
-            smallFont.size(label, lw, lh);
-            smallFont.draw(c, label, x + (cellW - lw) / 2, iy + opt.iconSize + 8, 0xffe8e8e8U);
+            font.size(label, lw, lh);
+            font.draw(c, label, x + (cellW - lw) / 2, iy + opt.iconSize + 8, 0xffe8e8e8U);
         }
 
         font.draw(c, "Recommended", S_PADX + 4, recY + (S_HEAD_H - fontH) / 2, 0xffffffffU);
@@ -1326,7 +1390,21 @@ void Launcher::drawStart()
         }
     }
 
+    int thumbY = 0, thumbH = 0;
+    if (scrollbar(thumbY, thumbH))
+    {
+        c.rect(winW - 15, listTop, 8, listH, 0x18ffffffU, 4);
+        c.rect(winW - 15, thumbY, 8, thumbH, dragging ? 0xb0ffffffU : 0x80ffffffU, 4);
+    }
+
     /* the bottom: who is using it, and the power button */
+    if (painter.composited) /* keep the rounded corners clear */
+    {
+        c.rect(8, barTop, winW - 16, S_BAR_H, 0x30000000U, 0);
+        c.rect(0, barTop, winW, S_BAR_H - 8, 0x30000000U, 0);
+    }
+    else
+        c.rect(0, barTop, winW, S_BAR_H, 0x30000000U, 0);
     c.rect(0, barTop, winW, 1, 0x1affffffU, 0);
     int ay = barTop + (S_BAR_H - 32) / 2;
     c.rect(S_PADX + 4, ay, 32, 32, 0x40ffffffU, 16);
@@ -1454,6 +1532,7 @@ int Launcher::run()
         case KeyPress: key(ev.xkey); break;
         case ButtonPress: button(ev.xbutton); break;
         case MotionNotify: motion(ev.xmotion); break;
+        case ButtonRelease: dragging = false; draw(); break;
         case ClientMessage:
             if ((Atom)ev.xclient.message_type == quitAtom) done = true;
             break;

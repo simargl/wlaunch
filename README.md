@@ -1,8 +1,8 @@
 # wlaunch
 
-A small application launcher for X11, looking like the Windows 11 Start menu. A 640 by 720 window opens bottom-center, just above the panel: a search box on top, a grid of **Pinned** applications with an **All apps** button, a **Recommended** list of what you started last, and your name with a power button along the bottom. Type a few letters, press Enter.
+A small application launcher for X11, looking like the Windows 11 Start menu. A 700 by 720 window opens bottom-center, just above the panel: a search box on top, a grid of **Pinned** applications with an **All apps** button, a **Recommended** list of what you started last, and your name with a power button along the bottom. Type a few letters, press Enter.
 
-It lists the applications from the `.desktop` files on your system, with their icons, and finds them as you type. It was written as a companion to [wbar](../wbar), and has no GTK or Qt dependency. The dlauncher-like window grid is available with `style = grid`, a plain one-column list with `style = list`.
+It lists the applications from the `.desktop` files on your system, with their icons, and finds them as you type. It has no GTK or Qt dependency. The dlauncher-like window grid is available with `style = grid`, a plain one-column list with `style = list`.
 
 ## Requirements
 
@@ -30,7 +30,7 @@ Bind it to a key in your window manager, for example in Openbox `rc.xml`:
 <keybind key="A-space"><action name="Execute"><command>wlaunch</command></action></keybind>
 ```
 
-Starting it while it is already open closes it, so the same key opens and closes it. In wbar, a launcher entry with `c: wlaunch` does the same.
+Starting it while it is already open closes it, so the same key opens and closes it. A panel launcher button that runs `wlaunch` does the same.
 
 ## Using it
 
@@ -55,7 +55,7 @@ Starting it while it is already open closes it, so the same key opens and closes
 
 ### The Start style
 
-With nothing typed: up to three rows of six **pinned** applications (set them with `pinned`; by default the ones you use most, then alphabetical order), then **Recommended**, the applications you started last (kept in `~/.config/wlaunch/recent`). Typing shows a **Best match** and the other matching **Apps**. **All apps** lists everything alphabetically with letter headings. The window sits above the panel, using the work area the panel reserves.
+With nothing typed: up to three rows of six **pinned** applications (set them with `pinned`; by default the ones you use most, then alphabetical order), then **Recommended**, the applications you started last (kept in `~/.config/wlaunch/recent`). Typing shows a **Best match** and the other matching **Apps**. **All apps** lists everything alphabetically with letter headings. A scroll bar appears at the right when a list is longer than the window; drag it, click it, or use the wheel. The window sits above the panel, using the work area the panel reserves.
 
 In `style = grid`: the grid has five columns of 48 pixel icons with the name below, two lines at most, and a scroll bar when there are more rows than fit. The first result is chosen when you start, so Enter alone starts the first application; with nothing typed the grid is alphabetical. The pointer chooses what it moves over.
 
@@ -91,7 +91,7 @@ Optional. Copy `wlaunch.conf.example` to `~/.config/wlaunch/wlaunch.conf` (or `$
 | `margin` | Start: space between the window and the panel, in pixels | `12` |
 | `icon_size` | Icon size | `48` for the grid, `32` otherwise |
 | `background` | Color and opacity, `0xAARRGGBB` | `0xf2202024` (start), `0xf0202020` |
-| `width`, `height` | Window size in pixels | `640` by `720` for start, `750` by `600` for the grid, `600` wide for the list |
+| `width`, `height` | Window size in pixels | `700` by `720` for start, `750` by `600` for the grid, `600` wide for the list |
 | `columns` | Grid only: columns of icons | `5` |
 | `cmd_logout`, `cmd_reboot`, `cmd_poweroff`, `cmd_suspend` | What the power screen runs | see below |
 | `rows` | List only: results shown at once | `8` |
@@ -122,7 +122,7 @@ cmd_poweroff = wmpoweroff &
 cmd_suspend  = pm-suspend &
 ```
 
-Bind it to a key like the launcher, or give it a wbar launcher with `c: wlaunch --power`.
+Bind it to a key like the launcher, or give a panel launcher button the command `wlaunch --power`.
 
 ## Command line
 
@@ -154,10 +154,10 @@ src/Icons.cc   finding and loading icons
 src/Power.cc   the power screen
 src/Fonts.cc   loading the label font
 src/Settings.cc  wlaunch.conf
-src/Canvas.cc  pixels, text and putting them on screen (as in wbar)
+src/Canvas.cc  pixels, text and putting them on screen
 src/XUtil.cc   X11 helpers
 ```
 
 ## License
 
-Released under the GNU GPL, like wbar.
+Released under the GNU GPL.
