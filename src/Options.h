@@ -20,16 +20,19 @@ struct Options
     std::string pinned; /* start: desktop ids or names, comma separated; empty: the most used */
     int margin;         /* start: space between the window and the panel below it */
     std::string configDir;
+    bool files;         /* search files and recent documents too */
+    std::string fileDirs; /* comma separated; empty: the user's Documents, Downloads, ... */
 
     Options() : grid(false), start(true), width(0), height(0), columns(5), rows(8), iconSize(0), top(25), background(0),
             backgroundSet(false), font("/usr/share/fonts/TTF/Inter/Inter-Medium/11"),
             cmdLogout("killall X & killall Xorg & killall Xorg.bin & killall labwc & "
                       "killall sway & killall weston &"),
-            cmdReboot("wmreboot &"), cmdPoweroff("wmpoweroff &"), cmdSuspend("pm-suspend &"), margin(12) {}
+            cmdReboot("wmreboot &"), cmdPoweroff("wmpoweroff &"), cmdSuspend("pm-suspend &"), margin(12), files(true) {}
 
     std::string settingsFile() const { return configDir + "/wlaunch.conf"; }
     std::string historyFile() const { return configDir + "/history"; }
     std::string recentFile() const { return configDir + "/recent"; }
+    std::string pinnedFile() const { return configDir + "/pinned"; }
 };
 
 /* false if the file can't be read; mistakes in it are reported and skipped */

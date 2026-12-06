@@ -1,7 +1,10 @@
 #include <algorithm>
 #include <dirent.h>
+#include <map>
+#include <set>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "Icons.h"
 #include "Apps.h"
@@ -88,31 +91,93 @@ static const std::vector<std::string> &themes()
     return list;
 }
 
-/* the file of a named icon: the smallest size that is large enough, else the
- * largest; png and xpm are what Imlib2 reads everywhere */
-static std::string themeFile(const std::string &name, int size)
+static bool isDirectory(const std::string &path)
+{
+    struct stat st;
+    return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* one size within one theme: the folders for it that exist, in either layout */
+struct SizeDirs
+{
+    size_t theme;
+    int size;
+    std::vector<std::string> dirs; /* ending in / */
+};
+
+/* looked up once, so that finding an icon only tries folders that are there:
+ * most themes have few of the possible ones */
+static const std::vector<SizeDirs> &sizeDirs(int wanted)
+{
+    static std::map<int, std::vector<SizeDirs> > known; /* by wanted size */
+    std::map<int, std::vector<SizeDirs> >::iterator cached = known.find(wanted);
+    if (cached != known.end()) return cached->second;
+
+    std::vector<SizeDirs> &list = known[wanted];
+    std::set<int> sizes;
+    const int common[] = { wanted, 16, 22, 24, 32, 48, 64, 72, 96, 128, 256 };
+    sizes.insert(common, common + 11);
+    const std::vector<std::string> &all = themes();
+    for (size_t t = 0; t < all.size(); t++)
+        for (std::set<int>::const_iterator s = sizes.begin(); s != sizes.end(); ++s)
+        {
+            SizeDirs found;
+            found.theme = t;
+            found.size = *s;
+            /* applications first; the others are for files and folders */
+            static const char *const kinds[] = { "apps", "mimetypes", "places" };
+            for (int k = 0; k < 3; k++)
+            {
+                char a[64], b[64];
+                snprintf(a, sizeof(a), "/%dx%d/%s/", *s, *s, kinds[k]);
+                snprintf(b, sizeof(b), "/%s/%d/", kinds[k], *s);
+                if (isDirectory(all[t] + a)) found.dirs.push_back(all[t] + a);
+                if (isDirectory(all[t] + b)) found.dirs.push_back(all[t] + b);
+            }
+            if (!found.dirs.empty()) list.push_back(found);
+        }
+    return list;
+}
+
+static std::string inDirs(const SizeDirs &where, const std::string &name)
 {
     static const char *const types[] = { ".png", ".xpm" };
-    int sizes[] = { size, 32, 48, 64, 72, 96, 128, 256, 24, 22, 16 };
-    const std::vector<std::string> &dirs = themes();
+    for (int k = 0; k < 2; k++)
+        for (size_t d = 0; d < where.dirs.size(); d++)
+        {
+            std::string path = where.dirs[d] + name + types[k];
+            if (exists(path)) return path;
+        }
+    return "";
+}
+
+/* the file of a named icon: in the first theme that has one large enough, the
+ * wanted size or else the smallest; failing that a smaller one. png and xpm are
+ * what Imlib2 reads everywhere */
+static std::string themeFile(const std::string &name, int size)
+{
+    const std::vector<SizeDirs> &all = sizeDirs(size); /* in the order of the themes */
 
     for (int pass = 0; pass < 2; pass++) /* big enough first, then the rest */
-        for (size_t t = 0; t < dirs.size(); t++)
-            for (int s = 0; s < 11; s++)
-            {
-                if ((sizes[s] >= size) != (pass == 0)) continue;
-                for (int k = 0; k < 2; k++)
-                {
-                    char a[48], b[48];
-                    snprintf(a, sizeof(a), "/%dx%d/apps/", sizes[s], sizes[s]);
-                    snprintf(b, sizeof(b), "/apps/%d/", sizes[s]);
-                    std::string f1 = dirs[t] + a + name + types[k];
-                    if (exists(f1)) return f1;
-                    std::string f2 = dirs[t] + b + name + types[k];
-                    if (exists(f2)) return f2;
-                }
-            }
+        for (size_t from = 0, to; from < all.size(); from = to)
+        {
+            for (to = from + 1; to < all.size() && all[to].theme == all[from].theme; to++) {}
 
+            /* the order of preference: the wanted size, common ones, small ones */
+            const int order[] = { size, 32, 48, 64, 72, 96, 128, 256, 24, 22, 16 };
+            for (int o = 0; o < 11; o++)
+            {
+                if ((order[o] >= size) != (pass == 0)) continue;
+                for (size_t i = from; i < to; i++)
+                    if (all[i].size == order[o])
+                    {
+                        std::string path = inDirs(all[i], name);
+                        if (!path.empty()) return path;
+                    }
+            }
+        }
+
+    static const char *const types[] = { ".png", ".xpm" };
     for (int k = 0; k < 2; k++)
     {
         std::string path = "/usr/share/pixmaps/" + name + types[k];
@@ -120,6 +185,7 @@ static std::string themeFile(const std::string &name, int size)
     }
 
     /* drawn icons: only if this Imlib2 has a loader for them */
+    const std::vector<std::string> &dirs = themes();
     for (size_t t = 0; t < dirs.size(); t++)
     {
         std::string path = dirs[t] + "/scalable/apps/" + name + ".svg";

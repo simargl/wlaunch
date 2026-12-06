@@ -130,7 +130,20 @@ struct Choice
     const std::string *command; /* NULL: just close */
 };
 
-int runPower(const Options &options)
+Bitmap glyphBitmap(Glyph g, int size, unsigned int color)
+{
+    Canvas c;
+    c.reset(size, size);
+    drawGlyph(c, g, size / 2, size / 2, size, color);
+    Bitmap b;
+    b.w = b.h = size;
+    b.px.resize((size_t)size * size);
+    for (size_t i = 0; i < b.px.size(); i++) /* one color: the alpha is all there is */
+        b.px[i] = (c.px[i] >> 24) << 24 | (color & 0xffffffU);
+    return b;
+}
+
+int runPower(const Options &options, int choice)
 {
     Options opt = options;
     Painter painter;
@@ -182,41 +195,46 @@ int runPower(const Options &options)
             GrabModeAsync, None, None, CurrentTime);
     XSetInputFocus(dpy, win, RevertToParent, CurrentTime);
 
-    int selected = 0, lastX = -1, lastY = -1;
+    int selected = std::max(0, std::min(4, choice)), lastX = -1, lastY = -1;
     bool done = false;
     std::string pending;
 
+    Canvas c; /* the size of the screen, so it is kept between redraws */
+    int drawn = -1; /* the choice on screen, -1: draw anew */
     while (!done)
     {
-        /* the screen: all five choices, the selected one lit in its color */
-        Canvas c;
-        c.reset(screenW, screenH);
-        c.rect(0, 0, screenW, screenH, opt.background, 0);
-        for (int i = 0; i < 5; i++)
+        if (selected != drawn)
         {
-            int x = rowX + i * (tileW + gap), y = rowY;
-            bool on = i == selected;
-            if (on)
-                for (int g = 7; g >= 1; g--) /* a soft glow around it */
-                    c.rect(x - g, y - g, tileW + 2 * g, tileH + 2 * g,
-                            (0x0a + (7 - g) * 5) << 24 | (choices[i].accent & 0xffffffU), 20 + g);
-            c.rect(x, y, tileW, tileH, on ? 0xff30323aU : 0x16ffffffU, 20); /* solid: hides the glow behind it */
-            if (on) /* a thin line of its color along the top */
-                c.rect(x + 20, y, tileW - 40, 3, choices[i].accent, 1);
+            drawn = selected;
+            /* the screen: all five choices, the selected one lit in its color */
+            c.reset(screenW, screenH);
+            c.rect(0, 0, screenW, screenH, opt.background, 0);
+            for (int i = 0; i < 5; i++)
+            {
+                int x = rowX + i * (tileW + gap), y = rowY;
+                bool on = i == selected;
+                if (on)
+                    for (int g = 7; g >= 1; g--) /* a soft glow around it */
+                        c.rect(x - g, y - g, tileW + 2 * g, tileH + 2 * g,
+                                (0x0a + (7 - g) * 5) << 24 | (choices[i].accent & 0xffffffU), 20 + g);
+                c.rect(x, y, tileW, tileH, on ? 0xff30323aU : 0x16ffffffU, 20); /* solid: hides the glow behind it */
+                if (on) /* a thin line of its color along the top */
+                    c.rect(x + 20, y, tileW - 40, 3, choices[i].accent, 1);
 
-            drawGlyph(c, choices[i].glyph, x + tileW / 2, y + 18 + opt.iconSize / 2, opt.iconSize,
-                    on ? choices[i].accent : 0xffe2e6ecU);
-            int lw = 0, lh = 0;
-            std::string label = fit(font, choices[i].label, tileW - 16);
-            font.size(label, lw, lh);
-            font.draw(c, label, x + (tileW - lw) / 2, y + 18 + opt.iconSize + 18,
-                    on ? 0xffffffffU : 0xffc8ccd2U);
+                drawGlyph(c, choices[i].glyph, x + tileW / 2, y + 18 + opt.iconSize / 2, opt.iconSize,
+                        on ? choices[i].accent : 0xffe2e6ecU);
+                int lw = 0, lh = 0;
+                std::string label = fit(font, choices[i].label, tileW - 16);
+                font.size(label, lw, lh);
+                font.draw(c, label, x + (tileW - lw) / 2, y + 18 + opt.iconSize + 18,
+                        on ? 0xffffffffU : 0xffc8ccd2U);
+            }
+            const char *hint = "Left and Right choose    Enter confirms    Esc cancels";
+            int hw = 0, hh = 0;
+            small.size(hint, hw, hh);
+            small.draw(c, hint, (screenW - hw) / 2, rowY + tileH + 40, 0x88ffffffU);
+            painter.present(win, c, 0, screenH, 0, 0, true);
         }
-        const char *hint = "Left and Right choose    Enter confirms    Esc cancels";
-        int hw = 0, hh = 0;
-        small.size(hint, hw, hh);
-        small.draw(c, hint, (screenW - hw) / 2, rowY + tileH + 40, 0x88ffffffU);
-        painter.present(win, c, 0, screenH, 0, 0, true);
 
         XEvent ev;
         do
@@ -226,6 +244,7 @@ int runPower(const Options &options)
             {
             case Expose:
                 painter.invalidate();
+                drawn = -1;
                 break;
             case KeyPress:
             {

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <stdio.h>
+#include <string.h>
 #include "Canvas.h"
 #include "XUtil.h"
 
@@ -327,6 +328,8 @@ void Painter::present(Window w, const Canvas &c, int sy, int rows, int screenX, 
             const unsigned int *wall = direct
                     ? (const unsigned int *)(back->data + j * back->bytes_per_line) : NULL;
 
+            if (same && !memcmp(from, before, c.w * sizeof(*from))) continue;
+
             for (int i = 0; i < c.w; i++)
             {
                 if (same && from[i] == before[i]) continue;
@@ -359,6 +362,7 @@ void Painter::present(Window w, const Canvas &c, int sy, int rows, int screenX, 
         {
             const unsigned int *from = pixels + (size_t)j * c.w;
             unsigned int *before = &shown[(size_t)j * c.w];
+            if (!memcmp(from, before, c.w * sizeof(*from))) continue;
             for (int i = 0; i < c.w; i++)
                 if (from[i] != before[i])
                 {

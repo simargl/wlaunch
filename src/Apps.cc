@@ -71,35 +71,37 @@ static bool onPath(const std::string &program)
     return false;
 }
 
-/* "fr_FR" and "fr" from the environment, the languages to prefer for names */
-static void languages(std::string &full, std::string &shortName)
+/* what the environment says about which applications to show and how */
+struct Locale
 {
-    const char *names[] = { "LC_ALL", "LC_MESSAGES", "LANG" };
-    for (int i = 0; i < 3; i++)
+    std::string full, shortName;   /* "fr_FR" and "fr": the languages to prefer for names */
+    std::vector<std::string> here; /* the desktops this one counts as */
+
+    Locale()
     {
-        const char *v = getenv(names[i]);
-        if (!v || !*v) continue;
-        std::string l = v;
-        l = l.substr(0, l.find_first_of(".@"));
-        if (l == "C" || l == "POSIX") return;
-        full = l;
-        shortName = l.substr(0, l.find('_'));
-        return;
+        const char *current = getenv("XDG_CURRENT_DESKTOP");
+        if (current) here = split(current, ':');
+
+        const char *names[] = { "LC_ALL", "LC_MESSAGES", "LANG" };
+        for (int i = 0; i < 3; i++)
+        {
+            const char *v = getenv(names[i]);
+            if (!v || !*v) continue;
+            std::string l = v;
+            l = l.substr(0, l.find_first_of(".@"));
+            if (l == "C" || l == "POSIX") return;
+            full = l;
+            shortName = l.substr(0, l.find('_'));
+            return;
+        }
     }
-}
+};
 
 /* reads one file; false if it is not an application to show */
-static bool readDesktop(const std::string &file, App &app)
+static bool readDesktop(const std::string &file, const Locale &locale, App &app)
 {
     std::ifstream in(file.c_str());
     if (!in.is_open()) return false;
-
-    std::string langFull, langShort;
-    languages(langFull, langShort);
-
-    std::vector<std::string> here;
-    const char *current = getenv("XDG_CURRENT_DESKTOP");
-    if (current) here = split(current, ':');
 
     int nameRank = 0, genericRank = 0, commentRank = 0, keywordRank = 0;
     bool inEntry = false, noDisplay = false, hidden = false, application = false;
@@ -130,8 +132,8 @@ static bool readDesktop(const std::string &file, App &app)
         {
             std::string lang = key.substr(bracket + 1, key.size() - bracket - 2);
             key = key.substr(0, bracket);
-            if (!langFull.empty() && lang == langFull) rank = 3;
-            else if (!langShort.empty() && lang == langShort) rank = 2;
+            if (!locale.full.empty() && lang == locale.full) rank = 3;
+            else if (!locale.shortName.empty() && lang == locale.shortName) rank = 2;
             else continue;
         }
 
@@ -162,12 +164,12 @@ static bool readDesktop(const std::string &file, App &app)
     if (!tryExec.empty() && !onPath(tryExec))
         return false;
     for (size_t i = 0; i < notIn.size(); i++)
-        if (inList(here, notIn[i])) return false;
+        if (inList(locale.here, notIn[i])) return false;
     if (!only.empty())
     {
         bool shown = false;
         for (size_t i = 0; i < only.size(); i++)
-            if (inList(here, only[i])) shown = true;
+            if (inList(locale.here, only[i])) shown = true;
         if (!shown) return false;
     }
 
@@ -202,29 +204,32 @@ static bool isDirectory(const std::string &path)
 
 /* every .desktop file below dir; ids follow the spec: subfolders joined with - */
 static void scanDir(const std::string &root, const std::string &sub, int depth,
-        std::set<std::string> &seen, std::vector<App> &out)
+        const Locale &locale, std::set<std::string> &seen, std::vector<App> &out)
 {
     DIR *d = opendir((root + sub).c_str());
     if (!d) return;
 
-    std::vector<std::string> names;
+    std::vector<std::pair<std::string, unsigned char> > names; /* and the type */
     while (struct dirent *e = readdir(d))
         if (e->d_name[0] != '.')
-            names.push_back(e->d_name);
+            names.push_back(std::make_pair(std::string(e->d_name), e->d_type));
     closedir(d);
     std::sort(names.begin(), names.end());
 
     for (size_t i = 0; i < names.size(); i++)
     {
-        std::string rel = sub + names[i];
+        const std::string &name = names[i].first;
+        unsigned char type = names[i].second;
+        std::string rel = sub + name;
         std::string path = root + rel;
 
-        if (isDirectory(path))
+        /* only links, and file systems that don't tell, need a closer look */
+        if (type == DT_DIR || ((type == DT_LNK || type == DT_UNKNOWN) && isDirectory(path)))
         {
-            if (depth < 4) scanDir(root, rel + "/", depth + 1, seen, out);
+            if (depth < 4) scanDir(root, rel + "/", depth + 1, locale, seen, out);
             continue;
         }
-        if (names[i].size() < 9 || names[i].compare(names[i].size() - 8, 8, ".desktop") != 0)
+        if (name.size() < 9 || name.compare(name.size() - 8, 8, ".desktop") != 0)
             continue;
 
         std::string id = rel;
@@ -233,7 +238,7 @@ static void scanDir(const std::string &root, const std::string &sub, int depth,
 
         App app;
         app.id = id;
-        if (readDesktop(path, app))
+        if (readDesktop(path, locale, app))
             out.push_back(app);
     }
 }
@@ -259,8 +264,9 @@ std::vector<App> scanApps()
 
     std::set<std::string> seen;
     std::vector<App> apps;
+    Locale locale;
     for (size_t i = 0; i < dirs.size(); i++)
-        scanDir(dirs[i] + "/applications/", "", 0, seen, apps);
+        scanDir(dirs[i] + "/applications/", "", 0, locale, seen, apps);
 
     std::sort(apps.begin(), apps.end(), byName);
     return apps;
@@ -331,6 +337,11 @@ bool runShell(const std::string &cmd)
     detach();
     execl("/bin/sh", "sh", "-c", cmd.c_str(), (char *)NULL);
     _exit(127);
+}
+
+bool openFile(const std::string &path)
+{
+    return runShell("xdg-open " + quoted(path));
 }
 
 bool launchApp(const App &app)
@@ -419,6 +430,33 @@ void saveRecent(const std::string &file, const std::string &id)
     if (ids.size() > 12) ids.resize(12);
     makeDirs(file.substr(0, file.rfind('/')));
 
+    std::string tmp = file + ".tmp";
+    {
+        std::ofstream out(tmp.c_str());
+        if (!out.is_open()) return;
+        for (size_t i = 0; i < ids.size(); i++)
+            out << ids[i] << '\n';
+    }
+    rename(tmp.c_str(), file.c_str());
+}
+
+bool loadPinned(const std::string &file, std::vector<std::string> &ids)
+{
+    std::ifstream in(file.c_str());
+    if (!in.is_open()) return false;
+    std::string line;
+    ids.clear();
+    while (std::getline(in, line))
+    {
+        line = trim(line);
+        if (!line.empty() && line[0] != '#') ids.push_back(line);
+    }
+    return true;
+}
+
+void savePinned(const std::string &file, const std::vector<std::string> &ids)
+{
+    makeDirs(file.substr(0, file.rfind('/')));
     std::string tmp = file + ".tmp";
     {
         std::ofstream out(tmp.c_str());

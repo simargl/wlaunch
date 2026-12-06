@@ -15,6 +15,10 @@ std::vector<long> property(Display *dpy, Window w, const char *name, long max = 
 void sendMessage(Display *dpy, Window target, long mask, Window w, Atom type,
         long a = 0, long b = 0, long c = 0, long d = 0);
 
+/* Put text on the clipboard. A small background process holds it until
+ * something else is copied, as X requires. */
+void copyToClipboard(const std::string &text);
+
 /* milliseconds, from any fixed start */
 long long nowMs();
 

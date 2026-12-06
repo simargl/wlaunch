@@ -28,6 +28,14 @@ bool launchApp(const App &app);
 /* run a shell command, detached from this program */
 bool runShell(const std::string &command);
 
+/* open a file or folder with the desktop's usual program */
+bool openFile(const std::string &path);
+
+/* the pinned applications, by id; false if the file does not exist (then the
+ * settings or the most used decide) */
+bool loadPinned(const std::string &file, std::vector<std::string> &ids);
+void savePinned(const std::string &file, const std::vector<std::string> &ids);
+
 /* how often each application was started, by id */
 std::map<std::string, int> loadHistory(const std::string &file);
 void saveLaunch(const std::string &file, const std::string &id);

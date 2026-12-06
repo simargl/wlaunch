@@ -33,6 +33,15 @@ static bool toColor(const std::string &v, unsigned int &out)
     return true;
 }
 
+static bool toBool(const std::string &v, bool &out)
+{
+    std::string l = lowerCase(v);
+    if (l == "on" || l == "yes" || l == "true" || l == "1") out = true;
+    else if (l == "off" || l == "no" || l == "false" || l == "0") out = false;
+    else return false;
+    return true;
+}
+
 bool loadSettings(const std::string &file, Options &opt)
 {
     std::ifstream in(file.c_str());
@@ -77,6 +86,8 @@ bool loadSettings(const std::string &file, Options &opt)
             else if (key == "font") opt.font = value;
             else if (key == "pinned") opt.pinned = value;
             else if (key == "margin") ok = toInt(value, 0, 500, opt.margin);
+            else if (key == "files") ok = toBool(value, opt.files);
+            else if (key == "file_dirs") opt.fileDirs = value;
             else if (key == "cmd_logout") opt.cmdLogout = value;
             else if (key == "cmd_reboot") opt.cmdReboot = value;
             else if (key == "cmd_poweroff") opt.cmdPoweroff = value;

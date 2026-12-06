@@ -13,7 +13,7 @@ PKGS = x11 imlib2
 
 DEFS = -DVERSION='"$(VERSION)"'
 
-SRCS = $(addprefix src/, Main.cc Apps.cc Match.cc Icons.cc Settings.cc Fonts.cc Power.cc Canvas.cc XUtil.cc)
+SRCS = $(addprefix src/, Main.cc Apps.cc Match.cc Calc.cc Files.cc Icons.cc Settings.cc Fonts.cc Power.cc Canvas.cc Scrollbar.cc XUtil.cc)
 OBJS = $(SRCS:.cc=.o)
 DEPS = $(OBJS:.o=.d)
 
